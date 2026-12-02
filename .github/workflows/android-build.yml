@@ -1,11 +1,10 @@
 
-name: Raja Code Studio - Android Build
+name: RAJA CODE STUDIO v3.3.1 APK Build
 
 on:
   push:
-    paths:
-      - '**.zip'
-      - '.github/workflows/android-build.yml'
+    branches:
+      - main
   workflow_dispatch:
 
 permissions:
@@ -13,7 +12,7 @@ permissions:
 
 jobs:
   build:
-    name: Build Android APK
+    name: Build Raja Code Studio APK
     runs-on: ubuntu-latest
 
     steps:
@@ -26,61 +25,89 @@ jobs:
           distribution: temurin
           java-version: '17'
 
-      - name: Setup Android SDK
-        uses: android-actions/setup-android@v4
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
         with:
-          packages: 'platform-tools'
-          accept-android-sdk-licenses: 'true'
-          log-accepted-android-sdk-licenses: 'false'
+          node-version: '20'
 
-      - name: Find Project ZIP
+      - name: Find Exact v3.3.1 ZIP
         id: project
         shell: bash
         run: |
-          ZIP=$(find . -maxdepth 3 -type f -iname '*.zip' | head -n 1)
-          if [ -z "$ZIP" ]; then
-            echo "ERROR: Project ZIP not found!"
+          ZIP="Raja-Code-Studio-v3.3.1-Version-Display.zip"
+
+          if [ ! -f "$ZIP" ]; then
+            echo "ERROR: Required v3.3.1 ZIP not found!"
+            echo "Upload this exact file to the repository root:"
+            echo "$ZIP"
             exit 1
           fi
-          echo "zip=$ZIP" >> "$GITHUB_OUTPUT"
-          echo "Found ZIP: $ZIP"
 
-      - name: Extract Project
-        run: |
-          mkdir -p extracted
-          unzip -q "${{ steps.project.outputs.zip }}" -d extracted
+          echo "Found correct project: $ZIP"
+          mkdir -p source
+          unzip -q "$ZIP" -d source
 
-      - name: Locate Gradle Project
-        id: gradle
-        shell: bash
-        run: |
-          WRAPPER=$(find extracted -type f -name gradlew | head -n 1)
+          WRAPPER=$(find source -type f -name gradlew | head -n 1)
+
           if [ -z "$WRAPPER" ]; then
-            echo "ERROR: gradlew not found in ZIP!"
+            echo "ERROR: gradlew not found inside ZIP"
             exit 1
           fi
+
           PROJECT_DIR=$(dirname "$WRAPPER")
           echo "dir=$PROJECT_DIR" >> "$GITHUB_OUTPUT"
-          chmod +x "$WRAPPER"
 
-      - name: Setup Gradle
-        uses: gradle/actions/setup-gradle@v4
+          echo "Project directory: $PROJECT_DIR"
+          ls -la "$PROJECT_DIR"
+
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v4
+        with:
+          packages: |
+            platform-tools
+            platforms;android-35
+            build-tools;35.0.0
+          accept-android-sdk-licenses: 'true'
+          log-accepted-android-sdk-licenses: 'false'
+
+      - name: Bundle Monaco Editor
+        working-directory: ${{ steps.project.outputs.dir }}
+        run: |
+          bash tools/vendor-monaco.sh
 
       - name: Build Debug APK
-        working-directory: ${{ steps.gradle.outputs.dir }}
-        run: ./gradlew assembleDebug --stacktrace
+        working-directory: ${{ steps.project.outputs.dir }}
+        run: |
+          chmod +x gradlew
+          ./gradlew clean assembleDebug --stacktrace
 
-      - name: Upload APK
+      - name: Verify APK
+        working-directory: ${{ steps.project.outputs.dir }}
+        run: |
+          APK="app/build/outputs/apk/debug/app-debug.apk"
+
+          if [ ! -f "$APK" ]; then
+            echo "ERROR: APK was not generated!"
+            exit 1
+          fi
+
+          echo "APK successfully generated!"
+          ls -lh "$APK"
+          du -h "$APK"
+
+      - name: Upload Raja Code Studio APK
         uses: actions/upload-artifact@v4
         with:
-          name: Raja-Code-Studio-APK
-          path: extracted/**/build/outputs/apk/**/*.apk
+          name: RAJA-CODE-STUDIO-v3.3.1-APK
+          path: ${{ steps.project.outputs.dir }}/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
 
       - name: Upload Build Reports
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: Build-Logs
-          path: extracted/**/build/reports/
+          name: Raja-Code-Studio-Build-Logs
+          path: |
+            ${{ steps.project.outputs.dir }}/app/build/reports/
+            ${{ steps.project.outputs.dir }}/app/build/outputs/logs/
           if-no-files-found: ignore
