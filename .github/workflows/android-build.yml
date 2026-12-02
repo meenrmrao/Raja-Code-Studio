@@ -5,6 +5,7 @@ on:
   push:
     paths:
       - '**.zip'
+      - '.github/workflows/android-build.yml'
   workflow_dispatch:
 
 permissions:
@@ -27,18 +28,21 @@ jobs:
 
       - name: Setup Android SDK
         uses: android-actions/setup-android@v3
+        with:
+          accept-android-sdk-licenses: 'true'
+          log-accepted-android-sdk-licenses: 'false'
 
       - name: Find Project ZIP
         id: project
         shell: bash
         run: |
-          ZIP=$(find . -maxdepth 2 -type f -iname '*.zip' | head -n 1)
+          ZIP=$(find . -maxdepth 3 -type f -iname '*.zip' | head -n 1)
           if [ -z "$ZIP" ]; then
-            echo "No project ZIP found"
+            echo "ERROR: Project ZIP not found!"
             exit 1
           fi
           echo "zip=$ZIP" >> "$GITHUB_OUTPUT"
-          echo "Found: $ZIP"
+          echo "Found ZIP: $ZIP"
 
       - name: Extract Project
         run: |
@@ -51,7 +55,8 @@ jobs:
         run: |
           WRAPPER=$(find extracted -type f -name gradlew | head -n 1)
           if [ -z "$WRAPPER" ]; then
-            echo "gradlew not found in ZIP"
+            echo "ERROR: gradlew not found in ZIP!"
+            echo "Your ZIP must contain a Gradle Android project."
             exit 1
           fi
           PROJECT_DIR=$(dirname "$WRAPPER")
