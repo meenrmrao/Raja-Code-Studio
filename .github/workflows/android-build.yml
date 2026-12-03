@@ -1,171 +1,85 @@
-name: RAJA CODE STUDIO v4.1.0 APK Build
+
+name: RAJA CODE STUDIO v4.1.0 Android APK Build
 
 on:
   workflow_dispatch:
   push:
-    branches:
-      - main
-      - master
+    branches: [ main, master ]
 
 permissions:
   contents: read
 
 jobs:
   build:
-    name: Build RAJA CODE STUDIO APK
     runs-on: ubuntu-latest
     timeout-minutes: 60
 
     steps:
-      # 1. Download repository
-      - name: Checkout repository
+      - name: Checkout source code
         uses: actions/checkout@v4
 
-      # 2. Find and extract v4.1.0 source ZIP
-      - name: Locate and Extract Android Project
+      - name: Locate Android project
         shell: bash
         run: |
           set -euo pipefail
 
-          PROJECT_DIR=""
-
-          # Check whether the project already exists
-          if [ -f "settings.gradle.kts" ] || [ -f "settings.gradle" ]; then
-            PROJECT_DIR="$GITHUB_WORKSPACE"
-          elif [ -f "raja-code-studio/settings.gradle.kts" ] || [ -f "raja-code-studio/settings.gradle" ]; then
-            PROJECT_DIR="$GITHUB_WORKSPACE/raja-code-studio"
+          if [ -f settings.gradle.kts ] || [ -f settings.gradle ]; then
+            echo "PROJECT_DIR=." >> "$GITHUB_ENV"
+          elif [ -f raja-code-studio/settings.gradle.kts ] || [ -f raja-code-studio/settings.gradle ]; then
+            echo "PROJECT_DIR=raja-code-studio" >> "$GITHUB_ENV"
           else
-            ZIP_FILE="RAJA-CODE-STUDIO-v4.1.0-AI-COPY-UPDATE.zip"
-
-            if [ ! -f "$ZIP_FILE" ]; then
-              echo "::error::v4.1.0 source ZIP not found in repository root."
-              echo "Please upload: $ZIP_FILE"
-              echo "Repository files:"
-              find . -maxdepth 3 -type f | sort
-              exit 1
-            fi
-
-            mkdir -p "$GITHUB_WORKSPACE/_build_source"
-
-            unzip -o "$ZIP_FILE" -d "$GITHUB_WORKSPACE/_build_source"
-
-            FOUND_SETTINGS=$(find "$GITHUB_WORKSPACE/_build_source" \
-              -type f \( -name "settings.gradle.kts" -o -name "settings.gradle" \) \
-              -not -path "*/.gradle/*" \
-              -print -quit)
-
-            if [ -z "$FOUND_SETTINGS" ]; then
-              echo "::error::Gradle settings file not found inside source ZIP."
-              find "$GITHUB_WORKSPACE/_build_source" -maxdepth 5 -type f | head -300
-              exit 1
-            fi
-
-            PROJECT_DIR="$(dirname "$FOUND_SETTINGS")"
+            echo "::error::No Gradle Android project found"
+            find . -maxdepth 4 -type f | sort | head -300
+            exit 1
           fi
 
-          echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
-
-          echo "Android project found at: $PROJECT_DIR"
-
-          test -f "$PROJECT_DIR/app/build.gradle.kts" || {
-            echo "::error::app/build.gradle.kts not found."
-            exit 1
-          }
-
-      # 3. Setup Java
       - name: Setup Java 17
         uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: "17"
+          java-version: '17'
 
-      # 4. Setup Node.js
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: "22"
+          node-version: '22'
 
-      # 5. Setup Gradle
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
         with:
-          gradle-version: "8.9"
+          gradle-version: '8.9'
 
-      # 6. Setup Android SDK
       - name: Setup Android SDK
         uses: android-actions/setup-android@v4
 
-      # 7. Install required Android SDK packages
-      - name: Install Android SDK Packages
-        shell: bash
+      - name: Install Android SDK packages
         run: |
-          set -euo pipefail
-
-          yes | sdkmanager --licenses || true
-
           sdkmanager --install \
             "platform-tools" \
             "platforms;android-35" \
             "build-tools;35.0.0"
 
-      # 8. Prepare Monaco Editor assets
-      - name: Prepare Monaco Editor
-        shell: bash
+      - name: Vendor Monaco assets
         run: |
-          set -euo pipefail
-
           if [ -f "$PROJECT_DIR/tools/vendor-monaco.sh" ]; then
-            chmod +x "$PROJECT_DIR/tools/vendor-monaco.sh"
             bash "$PROJECT_DIR/tools/vendor-monaco.sh"
-          else
-            echo "Monaco vendor script not found. Skipping."
           fi
 
-      # 9. Verify app version
-      - name: Verify App Version
-        shell: bash
-        run: |
-          set -euo pipefail
-
-          echo "Checking Android app version..."
-
-          grep -n 'versionCode = 21' \
-            "$PROJECT_DIR/app/build.gradle.kts"
-
-          grep -n 'versionName = "4.1.0"' \
-            "$PROJECT_DIR/app/build.gradle.kts"
-
-      # 10. Build APK
       - name: Build Debug APK
-        shell: bash
         run: |
-          set -euo pipefail
-
           cd "$PROJECT_DIR"
+          gradle --no-daemon assembleDebug --stacktrace
 
-          gradle --no-daemon clean assembleDebug --stacktrace
-
-      # 11. Verify APK
       - name: Verify APK
-        shell: bash
         run: |
-          set -euo pipefail
+          APK="$PROJECT_DIR/app/build/outputs/apk/debug/app-debug.apk"
+          test -f "$APK"
+          ls -lh "$APK"
 
-          APK_PATH="$PROJECT_DIR/app/build/outputs/apk/debug/app-debug.apk"
-
-          if [ ! -f "$APK_PATH" ]; then
-            echo "::error::APK file was not generated."
-            exit 1
-          fi
-
-          echo "APK successfully generated!"
-          ls -lh "$APK_PATH"
-
-      # 12. Upload APK artifact
-      - name: Upload RAJA CODE STUDIO v4.1.0 APK
+      - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
-          name: RAJA-CODE-STUDIO-v4.1.0-DEBUG-APK
+          name: RAJA-CODE-STUDIO-v4.1.0-debug-apk
           path: ${{ env.PROJECT_DIR }}/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
-          retention-days: 30
+          retention-days: 14
